@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#dbe7e3">
+<title>小屋日和</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Huninn&display=swap" media="print" onload="this.media='all'">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c" aria-label="房子的 3D 畫面"></canvas>
+<header id="top">
+  <button id="house" class="pill" aria-label="我的房子"></button>
+  <div class="grp"><button id="undo" class="ic" aria-label="復原"></button><button id="redo" class="ic" aria-label="重做"></button></div>
+</header>
+<nav id="side" aria-label="檢視">
+  <button id="view" class="ic lab"></button>
+  <div id="floors" class="stack" role="group" aria-label="樓層"></div>
+  <button id="cut" class="ic lab"></button>
+  <button id="time" class="ic lab"></button>
+  <button id="walk" class="ic lab"></button>
+  <button id="shot" class="ic lab"></button>
+</nav>
+<div id="tip" role="status"></div>
+<div id="size"></div>
+<section id="dock">
+  <div id="tray"></div>
+  <nav id="tabs" role="tablist" aria-label="裝潢項目"></nav>
+</section>
+<div id="walkbar" hidden><button id="wup" class="ic" aria-label="上樓"></button><button id="wdown" class="ic" aria-label="下樓"></button><button id="wexit" class="pill">離開參觀</button></div>
+<div id="modal" hidden></div>
+<input id="file" type="file" accept=".json,application/json" hidden>
+<script src="app.js" defer></script>
+</body>
+</html>
