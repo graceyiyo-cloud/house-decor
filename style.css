@@ -50,8 +50,7 @@ body.room #view,body.room #floors,body.room #cut{display:none}
 .chip[aria-pressed=true]{background:var(--sage);color:#fff}
 .tile{flex:none;width:76px;display:grid;gap:4px;justify-items:center;font-size:12px;color:var(--soft)}
 .tile .pic{width:76px;height:70px;border-radius:18px 18px 18px 6px;background:var(--mist);display:grid;place-items:center;overflow:hidden;border:2px solid transparent}
-.tile .pic img,.tile .pic canvas{width:100%;height:100%;object-fit:cover}
-.tile .pic img{object-fit:contain;padding:2px}
+.tile .pic canvas,.tile .pic .sp{width:100%;height:100%;object-fit:cover}
 .tile[aria-pressed=true]{color:var(--sage-d)}
 .tile[aria-pressed=true] .pic{border-color:var(--sage)}
 .tile svg{width:28px;height:28px;color:var(--soft)}

@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { ICONS } from './icons.js';
 import { Builder, MATS, meshesFrom } from './builder.js';
+import { Still, makeEnv, envLevel, material, lazyMats, bakeMore, baking, CASTS, RECEIVES } from './look.js';
 import { PALETTE, WALLS, FLOORS, ROOFS, GROUNDS, swatch, isDeck } from './finish.js';
+import { landParts } from './land.js';
 import { ITEMS, GROUPS } from './items.js';
 import { OPENINGS } from './openings.js';
-import { buildFloor, buildRoof, buildRail } from './house.js';
+import { buildFloor, buildRoof } from './house.js';
+import { sprite } from './thumbs.js';
 import * as M from './model.js';
 import { TEMPLATES } from './templates.js';
 import { place, keepIn, runAt, runKeys, runsOf } from './place.js';
@@ -36,12 +38,12 @@ const saveUI = () => { try { localStorage.setItem(KEY + '.ui', JSON.stringify({ 
 const canvas = $('#c');
 let renderer;
 try { renderer = new THREE.WebGLRenderer({ canvas, antialias: true }); } catch { document.body.innerHTML = '<p style="padding:40px">這個瀏覽器無法顯示 3D，請改用新版 Chrome 或 Samsung Internet。</p>'; throw new Error('no webgl'); }
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
+const LO = Math.min(devicePixelRatio, 2), HI = Math.min(devicePixelRatio, 2.75); renderer.setPixelRatio(LO);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false; renderer.toneMapping = THREE.CustomToneMapping; makeEnv(renderer);
 const scene = new THREE.Scene(); scene.background = new THREE.Color('#dbe7e3');
 const camera = new THREE.PerspectiveCamera(32, 1, 0.5, 200);
 const controls = new OrbitControls(camera, canvas.parentNode ? canvas : undefined);
-const hemi = new THREE.HemisphereLight('#ffffff', '#d9d2c4', 2), sun = new THREE.DirectionalLight('#fff4e2', 2);
+const hemi = new THREE.HemisphereLight('#ffffff', '#dcd9d2', 2), sun = new THREE.DirectionalLight('#fff4e2', 2);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
 Object.assign(sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 70 });
 sun.position.set(N / 2 + 9, 24, N / 2 + 14); sun.target.position.set(N / 2, 0, N / 2);
@@ -56,6 +58,38 @@ const pre = new THREE.Group(); scene.add(pre);
 const preMat = new THREE.MeshBasicMaterial({ color: '#7d9a83', transparent: true, opacity: 0.55, depthTest: false }), delMat = new THREE.MeshBasicMaterial({ color: '#cf7f79', transparent: true, opacity: 0.6, depthTest: false }), unit = new THREE.BoxGeometry(1, 1, 1);
 const selBox = new THREE.LineSegments(new THREE.EdgesGeometry(unit), new THREE.LineBasicMaterial({ color: '#c26f69', depthTest: false, transparent: true })); selBox.visible = false; selBox.renderOrder = 9; scene.add(selBox);
 
+/* 畫面停下來後，慢慢疊出柔和的光影 */
+const gl = renderer.getContext(), still = new Still(renderer), buf = new THREE.Vector2(), light = { sun, hemi, base, casters: null };
+let ready = false, soft = false, quiet = 0, fadeAt = 0, shown = 0, fence = null, sent = 0, per = 1, full = 48, old = null;
+const gain = () => (ui.walk ? 1.2 : 1.18);
+const shell = () => { const l = []; for (const g of [...roofs, ...built.map((b) => b.root)]) g.traverse((o) => { if (o.isMesh && o.castShadow) l.push(o); }); return l; }; // 走進屋內時，牆與屋頂不擋天光
+const waiting = () => { if (!fence) return false; if (gl.clientWaitSync(fence, 0, 0) === gl.TIMEOUT_EXPIRED) return true; gl.deleteSync(fence); fence = null; return false; };
+function refine(now) {
+  if (!soft || !still.ok || (still.n >= full && shown === 1) || now - quiet < 140 || baking() || waiting()) return;
+  if (still.n < full) { // 依顯示晶片的速度決定一次疊幾張
+    const t = now - sent; if (still.n) { per = t < 36 ? Math.min(8, per + 1) : t > 62 ? Math.max(1, per >> 1) : per; full = t > 140 && per === 1 ? 18 : t < 62 ? 48 : full; }
+    renderer.getDrawingBufferSize(buf); still.size(buf.x, buf.y); for (let i = 0; i < per && still.n < full; i++) still.sample(scene, camera, light, buf.x, buf.y);
+    sent = now; fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush();
+  }
+  if (still.n < 12) return;
+  if (still.n >= full && !fine && per > 7 && HI > LO + 0.2) fine = 1;
+  if (!fadeAt) { fadeAt = now; if (!calm) { renderer.render(scene, camera); if (old?.image.width !== buf.x || old.image.height !== buf.y) { old?.dispose(); old = new THREE.FramebufferTexture(buf.x, buf.y); } renderer.copyFramebufferToTexture(old); } }
+  shown = calm ? 1 : Math.min(1, (now - fadeAt) / 360); still.show(scene.background, shown, old, gain());
+}
+// 顯示晶片夠快就提高清晰度（下次轉動時才換，看不出切換）；轉動變得不順就退回去。fine：0 還沒、1 等著換、2 已提高、3 不再提高
+let fine = 0, lag = 0;
+const sharp = (v) => { renderer.setPixelRatio(v); renderer.setSize(innerWidth, innerHeight, false); };
+function clarity(dt) {
+  if (fine === 1) { fine = 2; lag = 0; sharp(HI); } else if (fine === 2 && (lag = Math.max(0, lag + (dt > 0.024 ? 1 : -0.3))) > 14) { fine = 3; sharp(LO); }
+}
+// 先在背景準備好著色程式，畫面才不會卡住
+async function warm() {
+  const g = new THREE.Group(), b = new Builder(), wait = (p) => Promise.race([p, new Promise((r) => setTimeout(r, 6000))]); for (const l of ['solid', 'sheet', 'tuft', 'fire', 'glass']) b.box(0.01, 0.01, 0.01, 0, 0, 0, l + ':#ffffff', 0); meshesFrom(b, g); g.visible = false; scene.add(g);
+  await wait(renderer.compileAsync(scene, camera)); ready = true; shadow();
+  if (still.ok) { renderer.setRenderTarget(still.a); const p = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null); await wait(p); } soft = true;
+}
+canvas.addEventListener('webglcontextrestored', () => { fence = null; makeEnv(renderer); shadow(); });
+
 let dirty = true, animUntil = 0;
 const draw = () => { dirty = true; };
 const shadow = () => { renderer.shadowMap.needsUpdate = true; dirty = true; };
@@ -63,14 +97,7 @@ const disposeGroup = (g) => g.traverse((o) => { if (o.isMesh && !o.userData.shar
 
 function buildLand() {
   disposeGroup(land); land.clear();
-  const g = GROUNDS[S.ground] || GROUNDS.grass;
-  const top = new THREE.Mesh(new RoundedBoxGeometry(N + 2.4, 0.5, N + 2.4, 4, 0.24), new THREE.MeshLambertMaterial({ color: g.c })); top.position.set(N / 2, -0.251, N / 2); top.receiveShadow = true;
-  const soil = new THREE.Mesh(new RoundedBoxGeometry(N + 1.9, 1.1, N + 1.9, 4, 0.5), new THREE.MeshLambertMaterial({ color: g.side })); soil.position.set(N / 2, -0.8, N / 2);
-  land.add(top, soil);
-  const tuft = new THREE.InstancedMesh(new THREE.ConeGeometry(0.045, 0.05, 5), new THREE.MeshLambertMaterial({ color: new THREE.Color(g.c).multiplyScalar(0.86) }), 260), m = new THREE.Matrix4();
-  let s = 5; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 260; i++) tuft.setMatrixAt(i, m.makeTranslation(r() * N, 0.018, r() * N));
-  land.add(tuft);
+  land.add(...landParts(S.ground));
 }
 
 let built = [], roofs = [], nodes = new Map();
@@ -79,7 +106,7 @@ function itemGroup(t, c) {
   const k = t + c;
   if (!geoCache.has(k)) { const b = new Builder(c); ITEMS[t].b(b); geoCache.set(k, b.geometries()); }
   const g = new THREE.Group(), gs = geoCache.get(k);
-  for (const l in gs) { const m = new THREE.Mesh(gs[l], MATS[l]); m.userData.shared = 1; m.userData.l = l; m.castShadow = l !== 'glass' && !ITEMS[t].flat; m.receiveShadow = l === 'solid'; g.add(m); }
+  for (const l in gs) { const m = new THREE.Mesh(gs[l], MATS[l]); m.userData.shared = 1; m.userData.l = l; m.castShadow = CASTS(l) && !ITEMS[t].flat; m.receiveShadow = RECEIVES(l); g.add(m); }
   return g;
 }
 /* ---------- 空間：rooms 是全部房間，room 是正在裝潢的那一間 ---------- */
@@ -94,8 +121,7 @@ function locate() {
 }
 const below = (it, f) => f === room.f - 1 && !!ITEMS[it.t].stair, here = (it, f) => (f === room.f || below(it, f)) && room.cells.has(M.cellOf(it)); // 樓下上來的樓梯也要看得到
 // 從樓上看下去的樓梯只畫靠近洞口的一段
-const well = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), CUT = {}; renderer.localClippingEnabled = true;
-for (const l in MATS) { CUT[l] = MATS[l].clone(); CUT[l].clippingPlanes = [well]; }
+const well = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), CUT = lazyMats((k) => { const m = material(k); m.clippingPlanes = [well]; return m; }); renderer.localClippingEnabled = true;
 function rebuild() {
   M.cleanup(S); locate(); const one = solo();
   built.forEach((b) => { disposeGroup(b.root); world.remove(b.root); }); built = [];
@@ -146,18 +172,19 @@ function applyView() {
     if (ui.sel?.id === it.id) v = true;
     n.visible = v; if (ITEMS[it.t].stair) n.children.forEach((m) => { m.material = (one && f < room.f ? CUT : MATS)[m.userData.l]; });
   }
+  light.casters = ui.walk ? shell() : null;
   grid.position.y = ui.f * H + 0.1; grid.visible = !ui.walk && !!ui.tool && DRAW.has(ui.tool.k);
   lightUp(); showSel(); drawTags(); shadow();
 }
 const TIMES = {
-  day: { bg: '#dbe7e3', h: 2.45, hc: '#ffffff', s: 1.9, sc: '#fff3df', glow: 0.1, n: '白天', i: 'sun' },
-  dusk: { bg: '#ecd6cc', h: 1.55, hc: '#ffe9dc', s: 1.5, sc: '#ffc49a', glow: 0.55, n: '黃昏', i: 'sunset' },
-  night: { bg: '#435064', h: 0.75, hc: '#aebfdc', s: 0.4, sc: '#b9c9ea', glow: 1, n: '夜晚', i: 'moon' },
+  day: { bg: '#dbe7e3', h: 1.6, hc: '#fbfdff', s: 3.2, sc: '#fffaf2', glow: 0.1, env: 1, n: '白天', i: 'sun' },
+  dusk: { bg: '#ecd6cc', h: 1.25, hc: '#ffe9dc', s: 2, sc: '#ffceaa', glow: 0.55, env: 0.75, n: '黃昏', i: 'sunset' },
+  night: { bg: '#435064', h: 0.65, hc: '#aebfdc', s: 0.5, sc: '#b9c9ea', glow: 1, env: 0.35, n: '夜晚', i: 'moon' },
 };
 function lightUp() {
   const t = TIMES[ui.time];
-  scene.background.set(t.bg); hemi.intensity = t.h; hemi.color.set(t.hc); sun.intensity = t.s; sun.color.set(t.sc);
-  MATS.glow.emissiveIntensity = t.glow; MATS.glass.emissive.set('#ffd48c'); MATS.glass.emissiveIntensity = ui.time === 'night' && ui.view === 'out' ? 0.75 : ui.time === 'dusk' ? 0.2 : 0;
+  scene.background.set(t.bg); hemi.intensity = t.h * (ui.walk ? 1.85 : 1); light.ao = ui.walk ? 0.75 : 0.88; hemi.color.set(t.hc); sun.intensity = t.s; sun.color.set(t.sc);
+  envLevel(t.env); MATS.glow.emissiveIntensity = t.glow; MATS.glass.emissive.set('#ffd48c'); MATS.glass.emissiveIntensity = ui.time === 'night' && ui.view === 'out' ? 0.75 : ui.time === 'dusk' ? 0.2 : 0;
   grid.material.opacity = ui.time === 'night' ? 0.25 : 0.55;
   document.querySelector('meta[name=theme-color]').content = t.bg;
   const c = ui.walk ? camera.position : controls.target, on = [];
@@ -258,7 +285,7 @@ const ray = new THREE.Raycaster(), ptr = new THREE.Vector2(), plane = new THREE.
 function aim(e) { ptr.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); camera.updateMatrixWorld(); ray.setFromCamera(ptr, camera); }
 function ground(e, y) { aim(e); plane.constant = -y; return ray.ray.intersectPlane(plane, new THREE.Vector3()); }
 function pick(e, skip) {
-  aim(e); const list = [];
+  aim(e); if (dirty) scene.updateMatrixWorld(); const list = [];
   world.traverseVisible((o) => { if (o.isMesh) list.push(o); });
   for (const h of ray.intersectObjects(list, false)) {
     let o = h.object, wall = false, slab = false;
@@ -279,7 +306,8 @@ function pick(e, skip) {
 // 手指點不準時往周圍找小東西；大型家具本來就好點，不用幫忙
 function grab(e, skip) {
   const p = pick(e, skip); if (p?.kind === 'item' || e.pointerType === 'mouse') return p;
-  for (const r of [9, 18]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, q = pick({ clientX: e.clientX + Math.cos(a) * r, clientY: e.clientY + Math.sin(a) * r }, skip); if (q?.kind === 'item' && Math.max(ITEMS[q.it.t].w, ITEMS[q.it.t].d) < 0.8) return q; }
+  const tiny = (t) => Math.max(ITEMS[t].w, ITEMS[t].d) < 0.8, l = []; for (const n of nodes.values()) if (n.visible && tiny(n.userData.item.t)) l.push(...n.children); if (!l.length) return p;
+  for (const r of [9, 18]) for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4, o = { clientX: e.clientX + Math.cos(a) * r, clientY: e.clientY + Math.sin(a) * r }; aim(o); if (!ray.intersectObjects(l, false).length) continue; const q = pick(o, skip); if (q?.kind === 'item' && tiny(q.it.t)) return q; }
   return p;
 }
 function onSel(e) { // 已選取的物件：點在中心附近就算抓到
@@ -540,25 +568,8 @@ function added(it, f) {
   if (!seenHint.move) { seenHint.move = 1; tip('拖曳物件可以移動'); }
 }
 
-/* ---------- 縮圖 ---------- */
-let tr, ts, tc; const thumbs = {};
-function thumb(key, make) {
-  if (thumbs[key]) return thumbs[key];
-  if (!tr) {
-    tr = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); tr.setSize(168, 154, false);
-    ts = new THREE.Scene(); ts.add(new THREE.HemisphereLight('#fff', '#e5ded2', 2.2)); const l = new THREE.DirectionalLight('#fff4e2', 1.8); l.position.set(2, 4, 3); ts.add(l); tc = new THREE.PerspectiveCamera(24, 168 / 154, 0.1, 60);
-  }
-  const g = make(); ts.add(g);
-  const sp = new THREE.Box3().setFromObject(g).getBoundingSphere(new THREE.Sphere()), d = sp.radius / Math.sin(0.2);
-  tc.position.copy(sp.center).add(new THREE.Vector3(0.5, 0.42, 1).normalize().multiplyScalar(d)); tc.lookAt(sp.center);
-  tr.render(ts, tc); ts.remove(g);
-  return (thumbs[key] = tr.domElement.toDataURL());
-}
-const pic = (src) => `<img src="${src}" alt="" draggable="false">`;
-const itemPic = (t) => pic(thumb(t, () => itemGroup(t, ITEMS[t].c)));
-const openPic = (t) => pic(thumb('o' + t, () => { const b = new Builder(OPENINGS[t].c); OPENINGS[t].b(b, 1); return meshesFrom(b, new THREE.Group()); }));
-const railPic = (k) => pic(thumb('r' + k, () => { const b = new Builder(); if (k === 'wall') b.box(1.6, 1.5, 0.14, 0.5, 0, 0, '#f7f3ec', 0.01); else for (const i of [0, 1]) { b.base = new THREE.Matrix4().makeTranslation(i, 0, 0); buildRail(b, k, { hedge: '#8fa983', iron: '#55534f', glass: '#cdb59a' }[k] || '#dcc9b0'); } return meshesFrom(b, new THREE.Group()); }));
-const roofPic = (s) => pic(thumb('f' + s, () => { const h = M.newHouse(''); M.room(h.floors[0], { x0: 7, z0: 8, x1: 13, z1: 12 }); h.roof = { s, p: 'shingle', c: '#c98f8a' }; const g = new THREE.Group(); const b = new Builder(); b.box(6, 2.6, 4, 10, 0, 10, '#f7f3ec', 0); meshesFrom(b, g); g.add(buildRoof(h, 0)); return g; }));
+/* ---------- 選單小圖（tools/thumbs.mjs 拍好的） ---------- */
+const itemPic = (t) => sprite(ITEMS[t].g, t), openPic = (t) => sprite(OPENINGS[t].g, t), railPic = (k) => sprite('rail', k), roofPic = (s) => sprite('roof', s);
 
 /* ---------- 介面 ---------- */
 const T4 = { wall: ['wall', '牆面', 'paint-roller'], floor: ['floor', '地板', 'grid-3x3'], open: ['open', '門窗', 'door-open'] };
@@ -668,7 +679,7 @@ function catalog(b, set) {
   const c = row(), g = ui.grp; for (const [k, n] of set === 'deck' ? [...GROUPS.garden, ...GROUPS.indoor] : GROUPS[set]) chip(c, n, g[set] === k, () => { g[set] = k; tray(); });
   if (set === 'garden') chip(c, '地面', g.garden === 'ground', () => { g.garden = 'ground'; tray(); });
   b.append(c); const r = row();
-  if (g[set] === 'ground') for (const k in GROUNDS) tile(r, GROUNDS[k].n, (() => { const d = el('div'); d.style.cssText = `width:100%;height:100%;background:${GROUNDS[k].c}`; return d; })(), S.ground === k, () => { S.ground = k; buildLand(); draw(); commit(); tray(); });
+  if (g[set] === 'ground') for (const k in GROUNDS) tile(r, GROUNDS[k].n, swatch('l', k, GROUNDS[k].c), S.ground === k, () => { S.ground = k; buildLand(); draw(); commit(); tray(); });
   else for (const k in ITEMS) if (ITEMS[k].g === g[set]) tile(r, ITEMS[k].n, itemPic(k), false, () => addItem(k));
   b.append(r);
 }
@@ -718,7 +729,8 @@ function snapshot(q, w, h) {
   const f = ui.walk ? { l: 0, r: innerWidth, t: 0, b: innerHeight } : free(); if (!wideUI()) { f.l = 0; f.r = innerWidth; }
   const fw = f.r - f.l, fh = f.b - f.t, s = 1440 / Math.min(fw, fh); w ||= Math.round(fw * s); h ||= Math.round(fh * s);
   const k = Math.max(w / fw, h / fh), pr = renderer.getPixelRatio(), p = Math.min(4, Math.max(k, pr)), size = (v) => { renderer.setPixelRatio(v); renderer.setSize(innerWidth, innerHeight, false); };
-  selBox.visible = grid.visible = false; if (p !== pr) size(p); renderer.render(scene, camera);
+  const keep = p === pr && shown === 1 && !selBox.visible && !grid.visible; selBox.visible = grid.visible = false; if (p !== pr) size(p);
+  if (still.ok) { if (!keep) { renderer.getDrawingBufferSize(buf); still.size(buf.x, buf.y); still.clear(); for (let i = w > 400 ? 48 : 12; i > 0; i--) still.sample(scene, camera, light, buf.x, buf.y); } still.show(scene.background, 1, null, gain()); } else renderer.render(scene, camera);
   const c = document.createElement('canvas'), sw = w / k * p, sh = h / k * p; c.width = w; c.height = h; c.getContext('2d').drawImage(canvas, (f.l + f.r) / 2 * p - sw / 2, (f.t + f.b) / 2 * p - sh / 2, sw, sh, 0, 0, w, h);
   if (p !== pr) size(pr); applyView(); return c.toDataURL('image/jpeg', q);
 }
@@ -832,12 +844,13 @@ function loop(now) {
     const key = (camera.position.x - controls.target.x > 0 ? 1 : 0) + ',' + (camera.position.z - controls.target.z > 0 ? 1 : 0); if (key !== camKey) applyView();
   }
   if (now < animUntil + 60) { for (const n of nodes.values()) if (n.userData.pop) { const k = clamp((now - n.userData.pop) / 240, 0, 1); n.scale.setScalar(0.7 + 0.3 * ease(k)); if (k === 1) n.userData.pop = 0; } shadow(); }
-  if (dirty) { dirty = false; renderer.render(scene, camera); moveTags(); }
+  if (bakeMore(ready && !ui.walk && !tween ? 12 : 4)) draw();
+  if (!dirty) refine(now); else if (ready) { dirty = false; if (now - quiet < 60) clarity(dt); renderer.render(scene, camera); moveTags(); still.clear(); shown = fadeAt = 0; quiet = now; }
 }
 
 setControls(false);
 for (const id in store.list) { const s = M.sanitize(store.list[id].s); if (s) store.list[id].s = s; else delete store.list[id]; }
 if (store.list[store.cur]) load(store.cur); else if (Object.keys(store.list).length) load(Object.keys(store.list)[0]); else { create(TEMPLATES[2].f(), true); plans(); }
 if (!modalOn && ui.view === 'in') hello();
-layers(); requestAnimationFrame(loop);
+layers(); warm(); requestAnimationFrame(loop);
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js');

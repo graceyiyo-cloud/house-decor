@@ -5,7 +5,7 @@ import { finishMat, isOut } from './finish.js';
 import { OPENINGS, outline } from './openings.js';
 import { N, H, T, pe, ek, enclosed, stairHoles, nextEdge } from './model.js';
 
-const LOW = 0.32, CAP = '#e9e1d4', TRIM = '#f7f3ec';
+const TAU = Math.PI * 2, LOW = 0.32, CAP = '#e9e1d4', TRIM = '#f7f3ec';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // 依材質收集三角形
@@ -51,7 +51,7 @@ function wallPanel(faces, b, base, e, L, w, hole, isDoor, ends, h) {
     for (const [i, j, k] of tris) faces.tri(mat, P[i], P[j], P[k], n, U[i], U[j], U[k]);
   }
   b.base = base;
-  b.box(x1 - x0, 0.004, T, (x0 + x1) / 2, h - 0.002, 0, CAP, 0);
+  b.box(x1 - x0, 0.004, T - 0.002, (x0 + x1) / 2, h - 0.0035, 0, CAP, 0);
   const i = 0.003;
   b.box(0.004, h, T - i, x0 + i + 0.002, 0, 0, CAP, 0).box(0.004, h, T - i, x1 - i - 0.002, 0, 0, CAP, 0);
   if (hole) for (let k = 0; k < hole.length; k++) {
@@ -61,17 +61,25 @@ function wallPanel(faces, b, base, e, L, w, hole, isDoor, ends, h) {
   }
 }
 
-export function buildRail(b, kind, color, x = 0, z = 0) {
-  b.main = color;
-  if (kind === 'half') return b.box(1 + T, 0.95, T, 0.5, 0, 0, 'C', 0).box(1 + T + 0.03, 0.05, T + 0.05, 0.5, 0.95, 0, TRIM, 0.01);
-  if (kind === 'hedge') { b.box(1.04, 0.85, 0.36, 0.5, 0, 0, 'C', 0.12); for (let i = 0; i < 5; i++) b.blob(0.14, 0.1 + i * 0.2, 0.8, (i % 2 - 0.5) * 0.1, i % 2 ? 'C' : 'L', [1, 0.7, 1]); return b; }
-  if (kind === 'fence') { for (const y of [0.25, 0.62]) b.box(1, 0.06, 0.03, 0.5, y, -0.02, 'C', 0); for (let i = 0; i < 5; i++) b.box(0.12, 0.78, 0.03, 0.1 + i * 0.2, 0.04, 0.01, 'C', 0.008).cyl(0.001, 0.084, 0.1, 0.1 + i * 0.2, 0.81, 0.01, 'C', [0, 0.785, 0], 4); return b; }
-  for (const s of [0, 1]) b.box(0.07, 1.02, 0.07, s, 0.04, 0, 'C', 0.012);
-  b.box(1, 0.05, 0.08, 0.5, 0.97, 0, 'C', 0.012);
-  if (kind === 'glass') return b.box(0.9, 0.78, 0.02, 0.5, 0.15, 0, 'glass:#d3e6e8', 0);
-  b.box(1, 0.035, 0.04, 0.5, 0.14, 0, 'C', 0);
-  const n = kind === 'iron' ? 7 : 5;
-  for (let i = 1; i < n; i++) kind === 'iron' ? b.cyl(0.01, 0.01, 0.82, i / n, 0.16, 0, 'C', null, 6) : b.box(0.045, 0.82, 0.03, i / n, 0.16, 0, 'C', 0);
+export function buildRail(b, kind, color) {
+  b.main = color; const at = (s) => { const v = V(s, 0, 0); if (b.base) v.applyMatrix4(b.base); return [v.x, v.y, v.z].map((q) => Math.round(q * 20)).join(); }, seen = b.posts || (b.posts = new Set());
+  const post = (f) => { for (const s of [0, 1]) { const k = at(s); if (!seen.has(k)) { seen.add(k); f(s); } } }; // 相鄰兩段共用一根柱子
+  if (kind === 'half') return b.box(1 + T, 0.95, T, 0.5, 0, 0, 'C', 0).box(1 + T + 0.03, 0.045, T + 0.05, 0.5, 0.95, 0, TRIM, 0.01);
+  if (kind === 'hedge') {
+    const L = [], n = (b.seq * 7) % 97; for (let q = 0; q < 6; q++) for (const y of [0.24, 0.62]) L.push([0.085 + q * 0.166, y, 0, [0.13, 0.24, 0.17], 13]);
+    return b.box(1, 0.74, 0.25, 0.5, 0, 0, 'rough:#647758', 0.04).tufts(L, 0.19, 'C', { seed: n + 2, inner: 0.75, vary: 0.2, y0: 0.003 });
+  }
+  if (kind === 'fence') {
+    for (const y of [0.22, 0.6]) b.box(1, 0.07, 0.028, 0.5, y, -0.022, 'wood:C', 0.004, null, 0);
+    for (let q = 0; q < 6; q++) b.plate([[-0.056, 0.035], [0.056, 0.035], [0.056, 0.83], [0, 0.905], [-0.056, 0.83]], 0.02, 0.0833 + q / 6, 0, 0.003, 'wood:C', { b: 0.004, g: 1 });
+    post((s) => b.box(0.07, 0.86, 0.07, s, 0, -0.055, 'wood:C', 0.006, null, 1)); return b;
+  }
+  const c = kind === 'iron' ? 'enamel:C' : kind === 'glass' ? 'wood:C' : 'wood:C', w = kind === 'iron' ? 0.045 : 0.07;
+  post((s) => { b.box(w, 1.0, w, s, 0.03, 0, c, 0.006, null, 1); kind === 'iron' ? b.sph(0.03, s, 1.055, 0, c) : b.box(w + 0.024, 0.022, w + 0.024, s, 1.03, 0, c, 0.006); });
+  if (kind === 'glass') { b.box(1, 0.04, 0.07, 0.5, 0.985, 0, c, 0.01, null, 0).box(0.88, 0.8, 0.012, 0.5, 0.13, 0, 'glass:#d3e6e8', 0.002); for (const x of [0.052, 0.948]) for (const y of [0.24, 0.78]) b.box(0.04, 0.05, 0.034, x, y, 0, 'metal:#c9c9c5', 0.004); return b; }
+  if (kind === 'iron') { b.box(1, 0.03, 0.045, 0.5, 0.975, 0, c, 0.008).box(1, 0.018, 0.026, 0.5, 0.86, 0, c, 0.004).box(1, 0.02, 0.028, 0.5, 0.12, 0, c, 0.004); for (let q = 1; q < 8; q++) { b.cyl(0.0085, 0.0085, 0.85, q / 8, 0.13, 0, c, null, 8); if (q % 2 === 0) b.sph(0.017, q / 8, 0.5, 0, c, [1, 1.5, 1]); else b.tor(0.032, 0.005, q / 8, 0.917, 0, c, null, TAU, 18); } return b; }
+  b.box(1, 0.045, 0.09, 0.5, 0.985, 0, c, 0.012, null, 0).box(1, 0.035, 0.04, 0.5, 0.13, 0, c, 0.004, null, 0).box(1, 0.03, 0.04, 0.5, 0.955, 0, c, 0.004, null, 0);
+  for (let q = 1; q < 7; q++) b.box(0.034, 0.8, 0.026, q / 7, 0.16, 0, c, 0.004, null, 1);
   return b;
 }
 
@@ -233,15 +241,15 @@ export function buildRoof(S, f, chimney = true) {
         if (pa.y - ya > 0.02 || pq.y - yq > 0.02) side(Math.min(ya, pa.y), Math.min(yq, pq.y), extM);
       }
       if (!flat && at(R, i, j) && !at(R, i + dx, j + dz) && !at(U, i + dx, j + dz) && (pa.y > top + 0.03 || pq.y > top + 0.03)) {
-        const ya = pa.y - 0.02, yq = pq.y - 0.02;
-        faces.quad(extM, V(pa.x, ya, pa.z), V(pq.x, yq, pq.z), V(pq.x, top - 0.02, pq.z), V(pa.x, top - 0.02, pa.z), n, [pa.x + pa.z, ya], [pq.x + pq.z, yq], [pq.x + pq.z, top], [pa.x + pa.z, top]);
+        const ya = pa.y - 0.02, yq = pq.y - 0.02, ox = dx * T / 2, oz = dz * T / 2; // 和下方外牆切齊
+        faces.quad(extM, V(pa.x + ox, ya, pa.z + oz), V(pq.x + ox, yq, pq.z + oz), V(pq.x + ox, top - 0.02, pq.z + oz), V(pa.x + ox, top - 0.02, pa.z + oz), n, [pa.x + pa.z, ya], [pq.x + pq.z, yq], [pq.x + pq.z, top], [pa.x + pa.z, top]);
       }
     });
     if (at(R, i, j)) ceil.box(0.5, 0.02, 0.5, x + 0.25, top - 0.03, z + 0.25, TRIM, 0);
   }
   if (ch && peak.h > 0) {
     const x = peak.x + 0.25, z = peak.z + 0.25, base = Math.max(top, peak.h - 0.8);
-    b.box(0.5, peak.h - base + 0.65, 0.5, x, base, z, '#c9a292', 0.02).box(0.6, 0.1, 0.6, x, peak.h + 0.62, z, TRIM, 0.02).cyl(0.1, 0.12, 0.2, x, peak.h + 0.7, z, '#b98f7c');
+    b.box(0.5, peak.h - base + 0.65, 0.5, x, base, z, 'brick:#c39a88', 0, null, 0).box(0.6, 0.1, 0.6, x, peak.h + 0.62, z, TRIM, 0.015).lathe([[0, 0], [0.13, 0], [0.12, 0.05], [0.1, 0.18], [0.115, 0.21], [0.09, 0.21], [0.08, 0.1], [0, 0.1]], x, peak.h + 0.71, z, 'enamel:#b98f7c', { seg: 22 });
   }
   faces.into(root); meshesFrom(b, root); meshesFrom(ceil, root, false);
   root.userData.roof = true;

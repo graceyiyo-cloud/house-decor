@@ -13,8 +13,9 @@ await Promise.all([0, 1, 2, 3].map(async () => {
   const click = (s, t = '') => p.evaluate(([s, t]) => [...document.querySelectorAll(s)].find((x) => x.textContent.startsWith(t)).click(), [s, t]);
   for (let j; (j = list.shift());) {
     const [t, bare] = j; await click('#plans'); await click('.pickrow .chip', bare ? '空屋' : '附家具'); await click('.plans button', t.n);
-    await click('#floors button', t.f().floors.length + 'F'); await click('#view'); await p.waitForTimeout(150); await click('#view'); await p.waitForTimeout(500);
-    const { data } = await cdp.send('Page.captureScreenshot', { format: 'webp', quality: 80 }); writeFileSync(fileURLToPath(new URL(`img/${t.im}${bare ? '-0' : ''}.webp`, root)), Buffer.from(data, 'base64'));
+    await click('#floors button', t.f().floors.length + 'F'); await click('#view'); await p.waitForTimeout(150); await click('#view');
+    let data = '', last; for (let i = 0; i < 24 && (!i || data !== last); i++) { last = data; await p.waitForTimeout(i ? 700 : 2600); ({ data } = await cdp.send('Page.captureScreenshot', { format: 'webp', quality: 82 })); } // 等柔光疊完、畫面不再變化
+    writeFileSync(fileURLToPath(new URL(`img/${t.im}${bare ? '-0' : ''}.webp`, root)), Buffer.from(data, 'base64'));
   }
 }));
 await b.close();

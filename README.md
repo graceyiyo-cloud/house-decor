@@ -11,14 +11,17 @@
 - 門窗、牆面、地板、屋頂：各種款式，都能換色
 - 家具與庭院：移動、旋轉、換色、複製；小物會自動放到桌面上，掛飾會貼齊牆面
 - 白天／黃昏／夜晚、走進去參觀、拍照、復原／重做
+- 畫面停下來約一秒會自動疊出柔和的影子（拍照也是），一動就回到即時畫面；手機夠快時會自動提高清晰度，跟不上就退回
 - 多間房子存在瀏覽器 localStorage（`house-decor.v1`），可匯出／匯入 JSON
 
 ## 開發
 - `npm install` 後 `npm run build`，把 `src/` 打包成 `app.js`（改完 `src/` 一定要重新打包）
-- `src/model.js` 資料與編輯規則、`house.js` 牆／地板／屋頂幾何、`openings.js` 門窗、`items.js` 家具、`finish.js` 花樣與色票、`templates.js` 房型、`place.js` 單間自動擺放、`main.js` 場景與介面
+- `src/model.js` 資料與編輯規則、`house.js` 牆／地板／屋頂幾何、`openings.js` 門窗、`items.js` 家具清單（造型在 `models/`）、`builder.js` 造型積木、`look.js` 材質紋理與柔和光影、`finish.js` 花樣與色票、`land.js` 庭院地面、`thumbs.js` 選單小圖的排列、`templates.js` 房型、`place.js` 單間自動擺放、`main.js` 場景與介面
 - 房間由牆圍出來（`model.js` 的 `spaces()`），名稱存在該樓層的 `n`（`"x,z": "客廳"`）；沒有名稱就依家具猜
 - 只挑了房型、還沒動過的房子標記為 `tpl`，再挑別的房型時直接換掉；動過的一律保留
-- 新增家具：在 `items.js` 的 `ITEMS` 加一筆即可，縮圖自動產生
+- 紋理全部由程式畫出，沒有下載素材；顏色寫成「材質:顏色」，例如 `wood:#b98f68`、`cloth:C`（`C` 是使用者選的顏色）
+- 新增家具：造型寫在 `src/models/`，在 `items.js` 的 `ITEMS` 加一筆，再跑 `tools/thumbs.mjs` 重拍 `img/t-*.webp`（用法寫在檔案開頭）；改了門窗、欄杆、屋頂的造型也要重拍
+- `items.js`、`openings.js` 的代號和尺寸會影響已存的房子，只能新增，不要改
 - 新增或修改房型：改 `templates.js`，再跑 `tools/covers.mjs` 重拍 `img/` 的選單圖（用法寫在檔案開頭），新檔名要加進 `sw.js`
 - 發布新版：`index.html` 的 `?v=` 和 `sw.js` 的 `V` 一起加一
 
