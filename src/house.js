@@ -75,16 +75,19 @@ export function buildRail(b, kind, color, x = 0, z = 0) {
   return b;
 }
 
-export function buildFloor(S, f) {
+// only：只畫這些格子（單獨裝潢一間時用）
+export function buildFloor(S, f, only) {
   const F = S.floors[f], y0 = f * H, enc = enclosed(F), root = new THREE.Group(), classes = new Map(), low = {};
   const holes = stairHoles(S, f);
-  const inside = (x, z) => { const k = x + ',' + z; return enc.has(k) || (F.t[k] && !isOut(F.t[k])); };
+  const inside = (x, z) => { const k = x + ',' + z; return only ? only.has(k) : enc.has(k) || (F.t[k] && !isOut(F.t[k])); };
+  const sides = (e) => [inside(...(e.o === 'h' ? [e.x, e.z - 1] : [e.x - 1, e.z])) ? 1 : 0, inside(e.x, e.z) ? 1 : 0];
+  const skip = (e) => only && !sides(e).some(Boolean);
 
   // 地板
   const faces = new Faces(), b = new Builder();
   const below = f ? enclosed(S.floors[f - 1]) : null;
   for (const k in F.t) {
-    if (holes.has(k)) continue;
+    if (holes.has(k) || (only && !only.has(k))) continue;
     const [x, z] = k.split(',').map(Number), out = isOut(F.t[k]), t = out && !f ? 0.03 : 0.08, water = F.t[k].startsWith('water');
     const y = y0 + t;
     faces.quad(finishMat('f', F.t[k]), V(x, y, z), V(x + 1, y, z), V(x + 1, y, z + 1), V(x, y, z + 1), V(0, 1, 0), [x, z], [x + 1, z], [x + 1, z + 1], [x, z + 1]);
@@ -92,12 +95,12 @@ export function buildFloor(S, f) {
     if (f) b.box(1, 0.01, 1, x + 0.5, bot, z + 0.5, TRIM, 0);
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nk = (x + dx) + ',' + (z + dz);
-      if (F.t[nk] && !holes.has(nk)) continue;
+      if (F.t[nk] && !holes.has(nk) && !(only && !only.has(nk))) continue;
       b.box(dx ? 0.02 : 1, y - bot - 0.001, dz ? 0.02 : 1, x + 0.5 + dx * 0.49, bot, z + 0.5 + dz * 0.49, c, 0);
     }
   }
   // 懸空陽台的支柱
-  if (f === 1) for (let x = 0; x <= N; x++) for (let z = 0; z <= N; z++) {
+  if (f === 1 && !only) for (let x = 0; x <= N; x++) for (let z = 0; z <= N; z++) {
     const cs = [[x - 1, z - 1], [x, z - 1], [x - 1, z], [x, z]].map((c) => c.join(','));
     const t = cs.filter((c) => F.t[c]);
     if (t.length === 1 && isOut(F.t[t[0]]) && !cs.some((c) => below.has(c))) { const [cx, cz] = t[0].split(',').map(Number); b.box(0.14, H - 0.08, 0.14, x + (cx < x ? -0.1 : 0.1), 0, z + (cz < z ? -0.1 : 0.1), TRIM, 0.015); }
@@ -111,14 +114,14 @@ export function buildFloor(S, f) {
     if (!classes.has(k)) classes.set(k, { o, nf, pf, ff: new Faces(), fb: new Builder(), lf: new Faces(), lb: new Builder() });
     return classes.get(k);
   };
-  const has = (o, x, z) => F.w[ek(o, x, z)]?.k === 'wall';
+  const has = (o, x, z) => F.w[ek(o, x, z)]?.k === 'wall' && !skip({ o, x, z });
   for (const k in F.w) {
     const w = F.w[k], e = pe(k), base = edgeBase(e, y0);
+    if (skip(e)) continue;
     if (w.k !== 'wall') { rails.base = base; buildRail(rails, w.k, w.b.split('|')[1]); continue; }
     if (w.p) continue;
     const d = w.o && OPENINGS[w.o], L = d ? d.len : 1;
-    const nf = inside(...(e.o === 'h' ? [e.x, e.z - 1] : [e.x - 1, e.z])) ? 1 : 0, pf = inside(e.x, e.z) ? 1 : 0;
-    const c = cls(e.o, nf, pf);
+    const [nf, pf] = sides(e), c = cls(e.o, nf, pf);
     // 轉角處延伸半個牆厚補滿缺角
     const corner = (at, dir) => {
       const [x, z] = e.o === 'h' ? [e.x + at, e.z] : [e.x, e.z + at];

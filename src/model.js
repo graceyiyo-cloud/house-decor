@@ -1,5 +1,5 @@
 // 房子的資料與編輯規則（不含繪圖）
-import { FLOORS, isOut } from './finish.js';
+import { FLOORS, isOut, isDeck } from './finish.js';
 import { ITEMS } from './items.js';
 
 export const N = 20, H = 2.6, T = 0.12, MAXF = 3;
@@ -133,6 +133,10 @@ export function addWalls(F, keys, kind) {
   }
 }
 // 粉刷：whole 為 true 時整間（或整層外牆）一起換
+export function paintSpace(F, cells, fin) {
+  const put = (k, s) => { if (F.w[k]?.k === 'wall') F.w[k][s] = fin; };
+  for (const c of cells) { const [x, z] = c.split(',').map(Number); put(ek('h', x, z), 'b'); put(ek('h', x, z + 1), 'a'); put(ek('v', x, z), 'b'); put(ek('v', x + 1, z), 'a'); }
+}
 export function paint(F, k, side, fin, whole) {
   k = mainEdge(F, k);
   const w = F.w[k]; if (!w) return;
@@ -145,11 +149,67 @@ export function paint(F, k, side, fin, whole) {
   put(k, side); if (w.o && F.w[nextEdge(k)]?.p) put(nextEdge(k), side);
   if (!whole) return;
   const e = pe(k), c = side === 'b' ? [e.x, e.z] : e.o === 'h' ? [e.x, e.z - 1] : [e.x - 1, e.z];
-  for (const s of region(F, c[0], c[1]).cells) {
-    const [x, z] = s.split(',').map(Number);
-    put(ek('h', x, z), 'b'); put(ek('h', x, z + 1), 'a'); put(ek('v', x, z), 'b'); put(ek('v', x + 1, z), 'a');
-  }
+  paintSpace(F, region(F, c[0], c[1]).cells, fin);
 }
+
+/* ---------- 空間：房間、陽台、庭院 ---------- */
+const KINDS = { living: '客廳', dining: '餐廳', kitchen: '廚房', bed: '臥室', kids: '兒童房', study: '書房', bath: '浴室', stair: '樓梯間', room: '房間', deck: '陽台', yard: '庭院' };
+const ORDER = Object.keys(KINDS);
+// 沒取名的房間依家具猜用途
+const HINTS = {
+  living: { sofa1: 2, sofa2: 4, sofa3: 5, sofaL: 5, tv: 4, fire: 3, piano: 2, egg: 1, coffee: 1, coffee2: 1 },
+  dining: { dine: 3, round: 3, chair: 0.5 },
+  kitchen: { sink: 4, stove: 4, fridge: 3, oven: 2, island: 2, counter: 1 },
+  bed: { bed1: 6, bed2: 7, canopy: 7, ward: 2, night: 1, dresser: 1 },
+  kids: { bunk: 8, crib: 7, teepee: 3, horse: 2, blocks: 1, teddy: 1 },
+  study: { desk: 3, pc: 4, easel: 3, ochair: 1, shelf: 1, lowshelf: 1 },
+  bath: { tub: 6, shower: 6, toilet: 6, basin: 3 },
+};
+const NAMED = [[/兒童|小孩/, 'kids'], [/臥|睡|衣|套房/, 'bed'], [/浴|廁|衛/, 'bath'], [/廚/, 'kitchen'], [/餐/, 'dining'], [/書|茶|工作/, 'study'], [/客|玄關|起居/, 'living'], [/樓梯/, 'stair']];
+// 物件所在的格子；掛牆的以面對的那一側為準
+export function cellOf(it) {
+  if (!it.e) return Math.floor(it.x) + ',' + Math.floor(it.z);
+  const e = pe(it.e); return it.s === 'b' ? e.x + ',' + e.z : e.o === 'h' ? e.x + ',' + (e.z - 1) : e.x - 1 + ',' + e.z;
+}
+// 某個範圍四周朝內的牆面
+export function wallsOf(F, cells) {
+  const o = [];
+  for (const c of cells) { const [x, z] = c.split(',').map(Number); for (const [k, s] of [[ek('h', x, z), 'b'], [ek('h', x, z + 1), 'a'], [ek('v', x, z), 'b'], [ek('v', x + 1, z), 'a']]) if (F.w[k]?.k === 'wall') o.push([k, s]); }
+  return o;
+}
+export function spaces(S) {
+  const list = [];
+  S.floors.forEach((F, f) => {
+    const enc = enclosed(F), seen = new Set(), inn = (k) => enc.has(k) || (F.t[k] && !isOut(F.t[k])), deck = (k) => !inn(k) && F.t[k] && (f > 0 || isDeck(F.t[k]));
+    for (const [k, ok] of [['room', inn], ['deck', deck]]) for (let x = 0; x < N; x++) for (let z = 0; z < N; z++) {
+      const c = x + ',' + z; if (seen.has(c) || !ok(c)) continue;
+      const cells = new Set([c]), q = [[x, z]];
+      while (q.length) {
+        const [a, b] = q.pop();
+        for (const [i, j, w] of [[a + 1, b, isWall(F, 'v', a + 1, b)], [a - 1, b, isWall(F, 'v', a, b)], [a, b + 1, isWall(F, 'h', a, b + 1)], [a, b - 1, isWall(F, 'h', a, b)]]) { const n = i + ',' + j; if (!w && inLot(i, j) && !cells.has(n) && ok(n)) { cells.add(n); q.push([i, j]); } }
+      }
+      cells.forEach((n) => seen.add(n)); list.push(describe(F, f, k, cells));
+    }
+  });
+  list.sort((a, b) => a.f - b.f || ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind) || b.cells.size - a.cells.size);
+  const n = {}; for (const s of list) { const q = s.f + s.name; n[q] = (n[q] || 0) + 1; if (n[q] > 1) s.name += ' ' + n[q]; } // 同一層同名才編號
+  list.push({ k: 'yard', kind: 'yard', f: 0, name: KINDS.yard });
+  return list;
+}
+function describe(F, f, k, cells) {
+  const p = [...cells].map((c) => c.split(',').map(Number)), xs = p.map((c) => c[0]), zs = p.map((c) => c[1]);
+  const mx = xs.reduce((a, b) => a + b, 0) / p.length, mz = zs.reduce((a, b) => a + b, 0) / p.length, far = (c) => Math.hypot(c[0] - mx, c[1] - mz);
+  const at = p.reduce((a, b) => (far(b) < far(a) - 0.01 ? b : a)), s = { k, f, cells, c: at.join(','), x0: Math.min(...xs), z0: Math.min(...zs), x1: Math.max(...xs) + 1, z1: Math.max(...zs) + 1 };
+  const own = Object.keys(F.n || {}).find((c) => cells.has(c)); if (own) s.own = F.n[own];
+  let kind = k; const v = {}, inside = F.i.filter((i) => cells.has(cellOf(i)));
+  for (const i of inside) for (const h in HINTS) if (HINTS[h][i.t]) v[h] = (v[h] || 0) + HINTS[h][i.t];
+  if (k === 'room') { let top = 1.9; for (const h in HINTS) if (v[h] > top) { top = v[h]; kind = h; } if (kind === 'room' && inside.some((i) => ITEMS[i.t].stair)) kind = 'stair'; if (kind === 'bed' && v.kids > 4) kind = 'kids'; }
+  const suite = k === 'room' && v.bed >= 6 && (kind === 'kitchen' || kind === 'living'); if (suite) kind = 'bed';
+  s.name = s.own || (suite ? '套房' : k === 'deck' && !f ? '露台' : KINDS[kind]);
+  if (s.own && k === 'room') kind = NAMED.find(([re]) => re.test(s.own))?.[1] || kind;
+  s.kind = kind; return s;
+}
+export function nameSpace(F, s, name) { for (const c in F.n || {}) if (s.cells.has(c)) delete F.n[c]; if (name) (F.n ||= {})[s.c] = name; }
 
 export function footprint(it, pad = 0) {
   const d = ITEMS[it.t], a = it.r * Math.PI / 4;
@@ -197,6 +257,7 @@ export function sanitize(o) {
     const F = newFloor();
     for (const k in f.t || {}) { const [x, z] = k.split(',').map(Number); if (inLot(x, z) && fin(f.t[k])) F.t[x + ',' + z] = f.t[k]; }
     for (const k in f.w || {}) { const e = pe(k), w = f.w[k]; if ((e.o === 'h' || e.o === 'v') && edgeOk(e.o, e.x, e.z) && RAILS[w.k] && fin(w.a) && fin(w.b)) { F.w[ek(e.o, e.x, e.z)] = { k: w.k, a: w.a, b: w.b, ...(w.o ? { o: String(w.o), oc: hex(w.oc) ? w.oc : '#f7f3ec' } : {}), ...(w.p ? { p: 1 } : {}) }; } }
+    for (const k in f.n || {}) { const [x, z] = k.split(',').map(Number), n = String(f.n[k]).trim().slice(0, 8); if (inLot(x, z) && n) (F.n ||= {})[x + ',' + z] = n; }
     F.i = (f.i || []).filter((i) => ITEMS[i.t] && isFinite(i.x) && isFinite(i.z)).map((i) => ({ id: nid(), t: i.t, x: +i.x, z: +i.z, r: (i.r | 0) & 7, c: hex(i.c) ? i.c : ITEMS[i.t].c, ...(i.y ? { y: +i.y } : {}), ...(i.e ? { e: String(i.e), s: i.s === 'a' ? 'a' : 'b' } : {}) }));
     return F;
   });

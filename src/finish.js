@@ -128,4 +128,7 @@ export function swatch(set, id, color) {
   x.globalCompositeOperation = 'multiply'; x.fillStyle = color; x.fillRect(0, 0, 112, 112);
   return c;
 }
+// 露台專用的鋪面：花樣相同，但仍算露台，不會和庭院小路混在一起
+FLOORS.deck.deck = 1; for (const k of ['paving', 'redbrick', 'gravel', 'soil', 'water']) FLOORS[k + '2'] = { ...FLOORS[k], deck: 1 };
+export const isDeck = (fin) => !!(fin && FLOORS[fin.split('|')[0]]?.deck);
 export const isOut = (fin) => !!(fin && FLOORS[fin.split('|')[0]]?.out);
