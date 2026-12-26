@@ -94,6 +94,7 @@ export const curve = (P, n = 16, close = false) => new THREE.CatmullRomCurve3(P.
 // 平板：輪廓往前後長出厚度，邊緣切角 b
 function slab(P, d, b = 0.006) {
   const v2 = (a) => new THREE.Vector2(a[0], a[1]); if (THREE.ShapeUtils.area(P.map(v2)) < 0) P = P.slice().reverse();
+  P = P.filter((a, j) => { const q = P[(j + 1) % P.length]; return Math.hypot(q[0] - a[0], q[1] - a[1]) > 1e-6; }); // 重複的點會沒有法線
   const m = P.length, p = [], n = [], i = [], In = [], E = P.map((a, j) => { const q = P[(j + 1) % m], x = q[0] - a[0], y = q[1] - a[1], l = Math.hypot(x, y) || 1; return [y / l, -x / l]; });
   const V = P.map((a, j) => { const e = E[(j + m - 1) % m], f = E[j], x = e[0] + f[0], y = e[1] + f[1], l = Math.hypot(x, y) || 1, c = Math.max(0.35, l / 2); In.push([a[0] - x / l * b / c, a[1] - y / l * b / c]); return e[0] * f[0] + e[1] * f[1] > 0.75 ? [[x / l, y / l], [x / l, y / l]] : [e, f]; });
   const tri = THREE.ShapeUtils.triangulateShape(In.map(v2), []);
@@ -224,12 +225,12 @@ export class Builder {
   // 桌椅腳：上粗下細，splay 往外斜
   legs(w, d, h, c, t = 0.05, inset = 0.06, splay = 0) { for (const a of [-1, 1]) for (const e of [-1, 1]) { const x = a * (w / 2 - inset), z = e * (d / 2 - inset); this.rod(x + a * splay, 0, z + e * splay, x, h, z, t / 2.9, t / 2, c, 12); } return this; }
   // 曲面：f(u, v) 回傳 [x, y, z]；預設給雙面材質用（布、紙）。單面材質用 out: [x,y,z] 指定中心，面就朝外（inn 為朝內）
-  sheet(nu, nv, f, c, { x = 0, y = 0, z = 0, rot, uv, col, out, inn, two = true } = {}) {
+  sheet(nu, nv, f, c, { x = 0, y = 0, z = 0, rot, uv, col, out, inn, two = true, g } = {}) {
     const p = [], i = [], t = uv ? [] : null, k = col ? [] : null;
     for (let a = 0; a <= nu; a++) for (let b = 0; b <= nv; b++) { p.push(...f(a / nu, b / nv)); if (t) t.push(...uv(a / nu, b / nv)); if (k) { _c.set(this.color(col(a / nu, b / nv))); k.push(_c.r, _c.g, _c.b); } }
     for (let a = 0; a < nu; a++) for (let b = 0; b < nv; b++) { const q = a * (nv + 1) + b; i.push(q, q + nv + 1, q + nv + 2, q, q + nv + 2, q + 1); }
     const n = smooth(p, i), m = out || inn; if (m) { let d = 0; for (let v = 0; v < p.length; v++) d += (p[v] - m[v % 3]) * n[v]; if (d < 0 === !!out) { for (let v = 0; v < n.length; v++) n[v] = -n[v]; for (let a = 0; a < i.length; a += 3) [i[a + 1], i[a + 2]] = [i[a + 2], i[a + 1]]; } }
-    return this.add({ p, i, n, t, c: k, two }, x, y, z, c, rot);
+    return this.add({ p, i, n, t, c: k, two }, x, y, z, c, rot, null, g);
   }
   // 一格一色的織紋（地毯）：f(i, j) 回傳顏色，沒有就留空
   weave(w, d, nx, nz, y, lay, f) {

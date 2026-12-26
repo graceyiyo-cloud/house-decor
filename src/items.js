@@ -6,6 +6,7 @@ import * as study from './models/study.js';
 import * as deco from './models/deco.js';
 import * as garden from './models/garden.js';
 import * as yard from './models/yard.js';
+import { STYLES } from './styles/index.js';
 
 export const ITEMS = {
   // 客廳
@@ -142,6 +143,10 @@ export const ITEMS = {
   stair: { n: '樓梯', g: 'struct', w: 1, d: 3, c: '#cda780', stair: 1, b: yard.stair },
   pillar: { n: '柱子', g: 'struct', w: 0.35, d: 0.35, c: '#f7f3ec', b: yard.pillar },
 };
+
+// v：可以選的款式，第 0 款是原本的樣子
+for (const k in ITEMS) ITEMS[k].v = [['經典', ITEMS[k].b], ...(STYLES[k] || [])];
+export const styleOf = (it) => ITEMS[it.t].v[it.v] || ITEMS[it.t].v[0];
 
 export const GROUPS = {
   indoor: [['living', '客廳'], ['bed', '臥室'], ['kitchen', '餐廚'], ['bath', '衛浴'], ['study', '書房'], ['kids', '童趣寵物'], ['deco', '燈與小物'], ['wallart', '牆飾'], ['fest', '節慶']],

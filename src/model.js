@@ -258,7 +258,7 @@ export function sanitize(o) {
     for (const k in f.t || {}) { const [x, z] = k.split(',').map(Number); if (inLot(x, z) && fin(f.t[k])) F.t[x + ',' + z] = f.t[k]; }
     for (const k in f.w || {}) { const e = pe(k), w = f.w[k]; if ((e.o === 'h' || e.o === 'v') && edgeOk(e.o, e.x, e.z) && RAILS[w.k] && fin(w.a) && fin(w.b)) { F.w[ek(e.o, e.x, e.z)] = { k: w.k, a: w.a, b: w.b, ...(w.o ? { o: String(w.o), oc: hex(w.oc) ? w.oc : '#f7f3ec' } : {}), ...(w.p ? { p: 1 } : {}) }; } }
     for (const k in f.n || {}) { const [x, z] = k.split(',').map(Number), n = String(f.n[k]).trim().slice(0, 8); if (inLot(x, z) && n) (F.n ||= {})[x + ',' + z] = n; }
-    F.i = (f.i || []).filter((i) => ITEMS[i.t] && isFinite(i.x) && isFinite(i.z)).map((i) => ({ id: nid(), t: i.t, x: +i.x, z: +i.z, r: (i.r | 0) & 7, c: hex(i.c) ? i.c : ITEMS[i.t].c, ...(i.y ? { y: +i.y } : {}), ...(i.e ? { e: String(i.e), s: i.s === 'a' ? 'a' : 'b' } : {}) }));
+    F.i = (f.i || []).filter((i) => ITEMS[i.t] && isFinite(i.x) && isFinite(i.z)).map((i) => ({ id: nid(), t: i.t, x: +i.x, z: +i.z, r: (i.r | 0) & 7, c: hex(i.c) ? i.c : ITEMS[i.t].c, ...(i.v > 0 && ITEMS[i.t].v[i.v] ? { v: +i.v } : {}), ...(i.y ? { y: +i.y } : {}), ...(i.e ? { e: String(i.e), s: i.s === 'a' ? 'a' : 'b' } : {}) }));
     return F;
   });
   Object.assign(S.roof, { s: o.roof?.s || 'hip', p: o.roof?.p || 'shingle', c: hex(o.roof?.c) ? o.roof.c : '#c98f8a', ch: o.roof?.ch ? 1 : 0 });

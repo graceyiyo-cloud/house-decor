@@ -50,17 +50,21 @@ body.room #view,body.room #floors,body.room #cut{display:none}
 .chip[aria-pressed=true]{background:var(--sage);color:#fff}
 .tile{flex:none;width:76px;display:grid;gap:4px;justify-items:center;font-size:12px;color:var(--soft)}
 .tile .pic{width:76px;height:70px;border-radius:18px 18px 18px 6px;background:var(--mist);display:grid;place-items:center;overflow:hidden;border:2px solid transparent}
-.tile .pic canvas,.tile .pic .sp{width:100%;height:100%;object-fit:cover}
+.tile .pic canvas{width:100%;height:100%;object-fit:cover}
+.tile .pic .sp{height:100%;max-width:100%;aspect-ratio:12/11;mask:linear-gradient(90deg,#0000,#000 6% 94%,#0000),linear-gradient(#0000,#000 6% 94%,#0000);mask-composite:intersect}
 .tile[aria-pressed=true]{color:var(--sage-d)}
 .tile[aria-pressed=true] .pic{border-color:var(--sage)}
 .tile svg{width:28px;height:28px;color:var(--soft)}
+.styles .tile{flex:1 0 64px;max-width:84px}
+.styles .tile .pic{width:100%;height:62px;border-radius:16px 16px 16px 6px}
 .sw{flex:none;width:36px;height:36px;border-radius:50%;border:1px solid rgba(70,80,74,.18);position:relative}
 .sw[aria-pressed=true]{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--sage)}
 .row.cols{padding-block:4px}
 .sw.any{background:conic-gradient(#e3bdb8,#ebd59b,#a9bba0,#a9c0cb,#bdb2cb,#e3bdb8);overflow:hidden}
 .sw.any input{position:absolute;inset:-8px;width:200%;height:200%;opacity:0;cursor:pointer}
 .sel{display:flex;align-items:center;justify-content:space-between;padding:0 14px 10px;gap:8px}
-.sel b{font-weight:400;font-size:16px;white-space:nowrap}
+.sel b{font-weight:400;font-size:16px;line-height:1.25;white-space:nowrap}
+.sel small{display:block;font-size:12px;color:var(--soft)}
 .acts{display:flex;gap:2px}
 .acts .ic{border-radius:14px;background:var(--mist);margin-left:4px;width:42px;height:42px}
 .acts .ok{background:var(--sage);color:#fff}
@@ -120,6 +124,7 @@ body.walking #dock,body.walking #top,body.walking #side{display:none}
   #tray{overflow-y:auto;flex:1;border:0!important}
   #tray .row{flex-wrap:wrap;overflow:visible}
   .tile,.tile .pic{width:98px}.tile .pic{height:84px}
+  .styles .tile{flex:none;max-width:none}.styles .tile .pic{height:84px;border-radius:18px 18px 18px 6px}
   #modal{place-items:center}.sheet{border-radius:26px;padding-bottom:20px}
   #tip{bottom:28px}
 }
@@ -127,10 +132,11 @@ body.walking #dock,body.walking #top,body.walking #side{display:none}
   #top{top:calc(8px + var(--sat))}
   #dock{left:calc(12px + var(--sal));top:calc(62px + var(--sat));bottom:10px;width:min(300px,42vw);padding:0}
   #tabs button{padding:5px 0 3px}
-  .tile,.tile .pic{width:84px}.tile .pic{height:64px}
+  .tile,.tile .pic{width:84px}.tile .pic,.styles .tile .pic{height:64px}
   #side{top:calc(62px + var(--sat));gap:5px}#side .lab{height:46px}
   .stack{position:fixed;flex-direction:row-reverse;width:auto;right:calc(114px + var(--sar));top:calc(8px + var(--sat));border-radius:22px}.stack button{width:42px;height:42px}
   #tip{bottom:14px}
 }
-@media (max-width:639px) and (max-height:480px){.tile .pic{height:48px}}
+@media (max-width:639px) and (max-height:480px){.tile .pic,.styles .tile .pic{height:48px}}
+@media (max-width:370px){.acts .ic{width:38px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

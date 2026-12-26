@@ -150,6 +150,7 @@ export const artUV = (n, u, v) => [((n % 4) + 0.012 + u * 0.976) / 4, ((n >> 2) 
 const KIND = {
   solid: { r: 0.58, env: 0.75 }, gloss: { r: 0.14, env: 1 }, enamel: { r: 0.32, env: 0.8 }, lacq: { r: 0.16, t: 'wood', env: 1, n: 0.12 }, fire: { r: 1, env: 0, a: 0.9 }, metal: { r: 0.27, m: 1, env: 1.25 }, wood: { r: 0.52, t: 'wood', env: 0.75, n: 0.55 }, stone: { r: 0.24, t: 'stone', env: 0.9 },
   cloth: { r: 1, t: 'cloth', env: 0.25, rim: 0.55, n: 0.8 }, sheet: { r: 1, t: 'cloth', env: 0.2, rim: 0.4, two: 1, n: 0.6 }, rug: { r: 1, t: 'rug', env: 0.1, rim: 0.3 }, fur: { r: 1, t: 'fur', env: 0.15, rim: 0.8 }, rough: { r: 1, t: 'rough', env: 0.3 }, brick: { r: 0.95, t: 'brick', env: 0.3 },
+  velvet: { r: 0.9, t: 'fur', env: 0.25, rim: 1.5, n: 0.35 }, hide: { r: 0.44, t: 'rough', env: 0.75, n: 0.3 },
   bark: { r: 1, t: 'bark', env: 0.25 }, wicker: { r: 0.8, t: 'wicker', env: 0.5 }, leaf: { r: 0.5, t: 'leaf', env: 0.6, rim: 0.25, two: 1 }, petal: { r: 0.85, env: 0.3, rim: 0.5, two: 1 },
   tuft: { r: 0.85, t: 'tuft', env: 0.25, cut: 1 }, bloom: { r: 0.95, t: 'bloom', env: 0.2, cut: 1 }, needle: { r: 0.85, t: 'needle', env: 0.2, cut: 1 },
   water: { r: 0.05, t: 'water', env: 1.5 }, mirror: { r: 0.05, m: 0.12, env: 1.3 }, art: { r: 0.6, env: 0.4 }, screen: { r: 0.1, env: 1 },

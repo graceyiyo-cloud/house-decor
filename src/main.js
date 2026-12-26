@@ -5,10 +5,10 @@ import { Builder, MATS, meshesFrom } from './builder.js';
 import { Still, makeEnv, envLevel, material, lazyMats, bakeMore, baking, CASTS, RECEIVES } from './look.js';
 import { PALETTE, WALLS, FLOORS, ROOFS, GROUNDS, swatch, isDeck } from './finish.js';
 import { landParts } from './land.js';
-import { ITEMS, GROUPS } from './items.js';
+import { ITEMS, GROUPS, styleOf } from './items.js';
 import { OPENINGS } from './openings.js';
 import { buildFloor, buildRoof } from './house.js';
-import { sprite } from './thumbs.js';
+import { sprite, styled, preload } from './thumbs.js';
 import * as M from './model.js';
 import { TEMPLATES } from './templates.js';
 import { place, keepIn, runAt, runKeys, runsOf } from './place.js';
@@ -101,11 +101,11 @@ function buildLand() {
 }
 
 let built = [], roofs = [], nodes = new Map();
-const geoCache = new Map();
-function itemGroup(t, c) {
-  const k = t + c;
-  if (!geoCache.has(k)) { const b = new Builder(c); ITEMS[t].b(b); geoCache.set(k, b.geometries()); }
-  const g = new THREE.Group(), gs = geoCache.get(k);
+const geoCache = new Map(), lookOf = (it) => it.t + '/' + (it.v || 0) + it.c;
+function itemGroup(it) {
+  const t = it.t, k = lookOf(it); let gs = geoCache.get(k);
+  if (gs) geoCache.delete(k); else { const b = new Builder(it.c); styleOf(it)[1](b); gs = b.geometries(); }
+  geoCache.set(k, gs); const g = new THREE.Group();
   for (const l in gs) { const m = new THREE.Mesh(gs[l], MATS[l]); m.userData.shared = 1; m.userData.l = l; m.castShadow = CASTS(l) && !ITEMS[t].flat; m.receiveShadow = RECEIVES(l); g.add(m); }
   return g;
 }
@@ -143,11 +143,12 @@ function syncItems() {
   const live = new Set();
   S.floors.forEach((F, f) => F.i.forEach((it) => {
     live.add(it.id); let n = nodes.get(it.id);
-    if (n && n.userData.k !== it.t + it.c) { world.remove(n); n = null; }
-    if (!n) { n = itemGroup(it.t, it.c); n.userData.k = it.t + it.c; nodes.set(it.id, n); world.add(n); }
+    if (n && n.userData.k !== lookOf(it)) { world.remove(n); n = null; }
+    if (!n) { n = itemGroup(it); n.userData.k = lookOf(it); nodes.set(it.id, n); world.add(n); }
     n.userData.item = it; n.userData.f = f; placeNode(n, f, it);
   }));
   for (const [id, n] of nodes) if (!live.has(id)) { world.remove(n); nodes.delete(id); }
+  if (geoCache.size > 150) { const used = new Set([...nodes.values()].map((n) => n.userData.k)); for (const [k, gs] of geoCache) { if (geoCache.size <= 110) break; if (used.has(k)) continue; for (const l in gs) gs[l].dispose(); geoCache.delete(k); } } // 試過很多樣式和顏色後，放掉最久沒用的
 }
 
 /* 檢視狀態：室內時隱藏屋頂與樓上，並降下擋住視線的牆 */
@@ -223,7 +224,7 @@ const WIDE = matchMedia('(min-width:900px),(min-width:640px) and (max-height:480
 function free() {
   const w = innerWidth, h = innerHeight, top = $('#top').getBoundingClientRect().bottom; if (wideUI()) return { l: $('#dock').getBoundingClientRect().right + 12, r: Math.min(w, $('#time').getBoundingClientRect().left || w) - 10, t: top + 10, b: h - (h > 480 ? 22 : 10) };
   const bar = $('#dock').offsetHeight - $('#tray').offsetHeight, t = top + 6;
-  return { l: 8, r: w - 8, t, b: Math.max(t + 100, h - bar - (open() ? (h < 480 ? 140 : 170) : 0) - 8) };
+  return { l: 8, r: w - 8, t, b: Math.max(t + 100, h - bar - (open() ? (h < 480 ? 176 : 190) : 0) - 8) };
 }
 function setOff() { ui.walk ? camera.clearViewOffset() : camera.setViewOffset(innerWidth, innerHeight, off[0], off[1], innerWidth, innerHeight); camera.updateProjectionMatrix(); draw(); }
 let sized = '';
@@ -231,7 +232,7 @@ function resize() {
   const w = innerWidth, h = innerHeight, k = w + 'x' + h, q = free();
   if (k !== sized) { renderer.setSize(w, h, false); camera.aspect = w / h; }
   dockH = ui.walk ? 0 : $('#dock').offsetHeight;
-  const css = document.documentElement.style; css.setProperty('--dock', dockH + 'px'); css.setProperty('--bar', h - q.b + 'px');
+  const css = document.documentElement.style; css.setProperty('--dock', dockH + 'px'); css.setProperty('--bar', Math.max(h - q.b, wideUI() ? 0 : dockH) + 'px');
   const to = [w / 2 - (q.l + q.r) / 2, h / 2 - (q.t + q.b) / 2], from = slide?.b || off;
   if (!off || ui.walk || calm || k !== sized) { off = to; slide = null; } else if (Math.hypot(to[0] - from[0], to[1] - from[1]) > 1) slide = { t: performance.now(), a: off.slice(), b: to };
   sized = k; setOff();
@@ -532,10 +533,10 @@ function rotateSel() {
   rebuild(); commit();
 }
 function removeSel() { const s = ui.sel; if (!s) return; const F = S.floors[s.f]; if (s.id) F.i = F.i.filter((i) => i.id !== s.id); else M.clearOpening(F, s.k); ui.sel = null; rebuild(); commit(); tray(); layers(); }
-function addItem(t, color) {
+function addItem(t, color, v) {
   if (solo()) { // 單間：自動找適合的位置
     const q = place(S, room, t, { x: camera.position.x - controls.target.x, z: camera.position.z - controls.target.z }); if (!q) return tip('這裡沒有牆可以掛');
-    if (color) q.it.c = color; S.floors[room.f].i.push(q.it); rebuild(); commit(); added(q.it, room.f); if (!q.ok) tip('空位不夠，先放在中間'); return;
+    if (color) q.it.c = color; if (v) q.it.v = v; S.floors[room.f].i.push(q.it); rebuild(); commit(); added(q.it, room.f); if (!q.ok) tip('空位不夠，先放在中間'); return;
   }
   const d = ITEMS[t], f = ui.view === 'out' && GROUPS.garden.some((g) => g[0] === d.g) ? 0 : ui.f, F = S.floors[f], c = controls.target;
   const it = { id: M.nid(), t, x: 0, z: 0, r: 0, c: d.c };
@@ -564,9 +565,11 @@ function added(it, f) {
   select({ f, id: it.id });
   const p = new THREE.Vector3(it.x, f * H, it.z).project(camera), q = free(), px = (p.x + 1) / 2 * innerWidth, py = (1 - p.y) / 2 * innerHeight; // 不在畫面內就把鏡頭帶過去
   if (px < q.l || px > q.r || py < q.t || py > q.b) { const pb = tween?.b || camera.position, pd = tween?.d || controls.target, dl = new THREE.Vector3(it.x - pd.x, 0, it.z - pd.z); tween = { t: performance.now(), a: camera.position.clone(), b: pb.clone().add(dl), c: controls.target.clone(), d: pd.clone().add(dl) }; }
-  if (!calm) { nodes.get(it.id).userData.pop = performance.now(); animUntil = performance.now() + 260; }
+  pop(it);
   if (!seenHint.move) { seenHint.move = 1; tip('拖曳物件可以移動'); }
 }
+
+function pop(it) { if (calm) return; nodes.get(it.id).userData.pop = performance.now(); animUntil = performance.now() + 260; }
 
 /* ---------- 選單小圖（tools/thumbs.mjs 拍好的） ---------- */
 const itemPic = (t) => sprite(ITEMS[t].g, t), openPic = (t) => sprite(OPENINGS[t].g, t), railPic = (k) => sprite('rail', k), roofPic = (s) => sprite('roof', s);
@@ -583,7 +586,7 @@ let tipT;
 function tip(s) { const t = $('#tip'); t.textContent = s; t.classList.add('on'); clearTimeout(tipT); tipT = setTimeout(() => t.classList.remove('on'), 2600); }
 const row = (cls = '') => el('div', 'row ' + cls);
 function chip(r, label, on, fn, ic) { const b = el('button', 'chip', (ic ? icon(ic) : '') + label); b.setAttribute('aria-pressed', !!on); b.onclick = fn; r.append(b); }
-function tile(r, label, inner, on, fn) { const b = el('button', 'tile'); const p = el('div', 'pic'); typeof inner === 'string' ? (p.innerHTML = inner) : p.append(inner); b.append(p, label); b.setAttribute('aria-pressed', !!on); b.onclick = fn; r.append(b); }
+function tile(r, label, inner, on, fn) { const b = el('button', 'tile'); const p = el('div', 'pic'); typeof inner === 'string' ? (p.innerHTML = inner) : p.append(inner); b.append(p, label); b.setAttribute('aria-pressed', !!on); b.onclick = fn; r.append(b); return b; }
 function colors(cur, fn) {
   const r = row('cols'); r.dataset.keep = 'col';
   for (const c of PALETTE) { const b = el('button', 'sw'); b.style.background = c; b.setAttribute('aria-label', '顏色 ' + c); b.setAttribute('aria-pressed', c === cur); b.onclick = () => fn(c); r.append(b); }
@@ -608,17 +611,20 @@ function tray() {
 }
 function inspector(box) {
   const it = selItem(), F = S.floors[ui.sel.f], w = !it && F.w[ui.sel.k]; if (!it && !w?.o) { ui.sel = null; return; }
-  const hd = el('div', 'sel'); hd.append(el('b', '', it ? ITEMS[it.t].n : OPENINGS[w.o].n)); const a = el('div', 'acts');
+  const hd = el('div', 'sel'), nm = el('b', '', it ? ITEMS[it.t].n : OPENINGS[w.o].n), a = el('div', 'acts'); if (it) nm.append(el('small', '', styleOf(it)[0])); hd.append(nm);
   const btn = (ic, lab, fn, c = '') => { const b = el('button', 'ic ' + c, icon(ic)); b.setAttribute('aria-label', lab); b.title = lab; b.onclick = fn; a.append(b); };
   if (it) {
     const d = ITEMS[it.t];
     if (d.wall != null || d.hang) for (const [ic, l, v] of [['arrow-up', '往上', 0.1], ['arrow-down', '往下', -0.1]]) btn(ic, l, () => { const base = d.wall ?? d.hang; it.y = clamp((it.y || 0) + v, 0.05 - base, 2.5 - base); rebuild(); commit(); });
     if (!d.hang) btn('rotate-cw', d.wall != null ? '換到牆的另一面' : '旋轉', rotateSel);
-    btn('copy', '複製', () => { if (solo() && !d.stair) return addItem(it.t, it.c); const c = { ...it, id: M.nid() }; if (it.e) { const e = M.pe(it.e); M.attach(c, it.e, it.s, (e.o === 'h' ? it.x : it.z) + d.w * 0.6); } else { const s = d.stair ? 1 : 0.1 + d.w; c.x = clamp(it.x + s, 0.5, N - 0.5); } F.i.push(c); rebuild(); commit(); select({ f: ui.sel.f, id: c.id }); });
+    btn('copy', '複製', () => { if (solo() && !d.stair) return addItem(it.t, it.c, it.v); const c = { ...it, id: M.nid() }; if (it.e) { const e = M.pe(it.e); M.attach(c, it.e, it.s, (e.o === 'h' ? it.x : it.z) + d.w * 0.6); } else { const s = d.stair ? 1 : 0.1 + d.w; c.x = clamp(it.x + s, 0.5, N - 0.5); } F.i.push(c); rebuild(); commit(); select({ f: ui.sel.f, id: c.id }); });
   }
   btn('trash-2', '刪除', removeSel); btn('check', '完成', () => select(null), 'ok'); hd.append(a); box.append(hd);
+  if (it) { const r = row('styles'); ITEMS[it.t].v.forEach(([n], v) => { const b = tile(r, '', styled(it.t, v), v === (it.v || 0), () => restyle(it, v)); b.title = n; b.setAttribute('aria-label', '樣式 ' + n); }); box.append(r); }
   box.append(colors(it ? it.c : w.oc, (c) => { if (it) it.c = c; else w.oc = c; rebuild(); commit(); tray(); }));
 }
+// 換樣式：位置、方向、顏色都不變
+function restyle(it, v) { if (v === (it.v || 0)) return; if (v) it.v = v; else delete it.v; rebuild(); commit(); tray(); pop(it); }
 // 單間：選了就直接套用
 function wallRoom(b) {
   const F = S.floors[room.f], r = ui.face && runAt(F, room.cells, ui.face.k, ui.face.s), keys = r ? runKeys(r).map((k) => [k, r.s]) : M.wallsOf(F, room.cells);
@@ -680,7 +686,7 @@ function catalog(b, set) {
   if (set === 'garden') chip(c, '地面', g.garden === 'ground', () => { g.garden = 'ground'; tray(); });
   b.append(c); const r = row();
   if (g[set] === 'ground') for (const k in GROUNDS) tile(r, GROUNDS[k].n, swatch('l', k, GROUNDS[k].c), S.ground === k, () => { S.ground = k; buildLand(); draw(); commit(); tray(); });
-  else for (const k in ITEMS) if (ITEMS[k].g === g[set]) tile(r, ITEMS[k].n, itemPic(k), false, () => addItem(k));
+  else { for (const k in ITEMS) if (ITEMS[k].g === g[set]) tile(r, ITEMS[k].n, itemPic(k), false, () => addItem(k)); preload(g[set]); }
   b.append(r);
 }
 function setTab(t) {
